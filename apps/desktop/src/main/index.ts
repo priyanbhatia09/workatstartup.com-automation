@@ -634,7 +634,14 @@ async function processAndSaveResume(buffer: Buffer): Promise<boolean> {
   const parser = new PDFParse({ data: buffer });
   const result = await parser.getText();
   await parser.destroy();
-  const text = result.text;
+  const text = (result.text || "").trim();
+
+  // If text is virtually empty (scanned image or flattened PDF)
+  if (text.length < 50) {
+    throw new Error(
+      "The selected PDF contains no selectable text (it appears to be a scanned image or flattened export). Please upload a text-based PDF (e.g. exported from Word, Google Docs, or Canva with 'PDF Standard / Text') so the AI can read your skills.",
+    );
+  }
 
   console.log("Generating Target Job Persona from resume...");
   const { persona } = await api.aiGenerateJobPersona(text);

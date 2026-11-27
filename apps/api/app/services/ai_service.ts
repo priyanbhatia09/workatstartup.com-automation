@@ -186,6 +186,10 @@ Write the application now:`;
   }
 
   async generateJobPersona(resumeText: string): Promise<string> {
+    if (!resumeText || resumeText.trim().length < 50) {
+      return resumeText || "";
+    }
+
     const prompt = `### ROLE
 You are an expert Career Coach and Technical Recruiter with 20+ years of experience in matching candidates to their ideal roles.
 
