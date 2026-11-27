@@ -1,0 +1,13 @@
+node_modules/
+.pnpm-store/
+dist/
+out/
+build/
+tmp/
+*.log
+.DS_Store
+
+# Secrets & Local Environment
+.env
+.env.*
+!.env.example
