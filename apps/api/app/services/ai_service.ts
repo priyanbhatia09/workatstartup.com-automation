@@ -173,7 +173,7 @@ Write the application now:`;
       const response = await this.ollama.chat({
         model: this.modelGeneration,
         messages: [{ role: "user", content: prompt }],
-        options: { temperature: 0.7 },
+        options: { temperature: 0.7, num_predict: 200 },
       });
       return (
         response.message.content.trim() ||
@@ -226,7 +226,7 @@ ${resumeText}`;
       const response = await this.ollama.chat({
         model: this.modelGeneration,
         messages: [{ role: "user", content: prompt }],
-        options: { temperature: 0.3 },
+        options: { temperature: 0.3, num_predict: 180 },
       });
       return response.message.content.trim();
     } catch (error) {

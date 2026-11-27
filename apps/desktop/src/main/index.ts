@@ -142,7 +142,7 @@ async function scrollAndHighlight(
   await locator.evaluate((el) => {
     el.scrollIntoView({ behavior: "smooth", block: "center" });
   });
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(200);
 }
 
 // const visitedCompanies = new Set<string>() // Replaced by DB
@@ -481,14 +481,12 @@ ipcMain.handle("start-automation", async () => {
                       jobDescriptionText,
                       userProfile.text,
                     );
-                    log(`Typing application (${coverLetter.length} chars)...`, {
+                    log(`Filling application (${coverLetter.length} chars)...`, {
                       jobTitle,
                     });
 
-                    await textArea.pressSequentially(coverLetter, {
-                      delay: 10,
-                      timeout: 60000,
-                    });
+                    await textArea.fill(coverLetter);
+                    await textArea.dispatchEvent("input");
 
                     // Save application to DB
                     try {
@@ -528,6 +526,12 @@ ipcMain.handle("start-automation", async () => {
                       type: "success",
                       jobTitle,
                     });
+
+                    // In testing mode, close modal so the next job can be evaluated
+                    const closeBtn = page.getByRole("button", { name: "Close" }).first();
+                    if (await closeBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
+                      await closeBtn.click().catch(() => {});
+                    }
                   }
                 }
               }
