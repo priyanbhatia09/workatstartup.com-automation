@@ -1,0 +1,56 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector]
+}
+
+model Company {
+  id        String   @id @default(uuid())
+  userId    String
+  url       String
+  name      String?
+  visitedAt DateTime @default(now())
+  status    String   @default("visited") // visited, skipped, error
+
+  @@unique([userId, url])
+}
+
+model Application {
+  id          String   @id @default(uuid())
+  userId      String
+  jobTitle    String
+  companyName String
+  jobUrl      String
+  coverLetter String
+  status      String   @default("submitted") // submitted, drafted, failed
+  matchScore  Float?
+  appliedAt   DateTime @default(now())
+
+  @@unique([userId, jobUrl])
+}
+
+model JobTextEmbedding {
+  id             String   @id @default(uuid())
+  model          String
+  textHash       String
+  normalizedText String
+  embedding      Unsupported("vector")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([model, textHash])
+}
+
+model User {
+  id        String   @id @default(uuid())
+  googleId  String   @unique
+  email     String   @unique
+  name      String?
+  picture   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
