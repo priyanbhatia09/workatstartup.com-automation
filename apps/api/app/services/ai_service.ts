@@ -40,20 +40,20 @@ export class AiService {
 
     const textHash = this.getEmbeddingHash(normalizedText);
 
-    const cached = await (prisma as any).jobTextEmbedding.findUnique({
-      where: {
-        model_textHash: {
-          model: this.modelEmbedding,
-          textHash,
-        },
-      },
-      select: {
-        embedding: true,
-      },
-    });
-
-    if (cached && Array.isArray(cached.embedding)) {
-      return cached.embedding as number[];
+    try {
+      const rows = await prisma.$queryRaw<Array<{ embedding: string }>>`
+        SELECT embedding::text FROM "JobTextEmbedding"
+        WHERE model = ${this.modelEmbedding} AND "textHash" = ${textHash}
+        LIMIT 1
+      `;
+      if (rows && rows.length > 0 && rows[0]?.embedding) {
+        const parsed = JSON.parse(rows[0].embedding);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // Continue to embedding generation if cache query fails
     }
 
     const embedding = await this.getEmbedding(normalizedText);
@@ -62,24 +62,12 @@ export class AiService {
     }
 
     try {
-      await (prisma as any).jobTextEmbedding.upsert({
-        where: {
-          model_textHash: {
-            model: this.modelEmbedding,
-            textHash,
-          },
-        },
-        create: {
-          model: this.modelEmbedding,
-          textHash,
-          normalizedText,
-          embedding,
-        },
-        update: {
-          normalizedText,
-          embedding,
-        },
-      });
+      const vectorStr = `[${embedding.join(",")}]`;
+      await prisma.$executeRaw`
+        INSERT INTO "JobTextEmbedding" (id, model, "textHash", "normalizedText", embedding, "createdAt", "updatedAt")
+        VALUES (gen_random_uuid(), ${this.modelEmbedding}, ${textHash}, ${normalizedText}, ${vectorStr}::vector, NOW(), NOW())
+        ON CONFLICT (model, "textHash") DO UPDATE SET "normalizedText" = ${normalizedText}, embedding = ${vectorStr}::vector, "updatedAt" = NOW()
+      `;
     } catch (error) {
       console.error("Failed to persist job embedding cache:", error);
     }
