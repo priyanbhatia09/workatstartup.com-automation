@@ -1,0 +1,32 @@
+{
+  "name": "elip-ai-monorepo",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild",
+      "@prisma/engines",
+      "prisma",
+      "@swc/core",
+      "electron-winstaller"
+    ]
+  },
+  "scripts": {
+    "dev": "env -u ELECTRON_RUN_AS_NODE concurrently \"npm run dev:api\" \"npm run dev:desktop\" --kill-others --names \"API,DESKTOP\" -c \"bgBlue.bold,bgMagenta.bold\"",
+    "dev:api": "npm run dev --workspace api",
+    "dev:desktop": "env -u ELECTRON_RUN_AS_NODE npm run dev --workspace elip-ai",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "prettier": "^3.7.4"
+  }
+}
