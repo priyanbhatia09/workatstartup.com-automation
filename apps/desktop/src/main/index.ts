@@ -152,6 +152,11 @@ ipcMain.handle("start-automation", async () => {
     throw new Error("User profile not found. Please upload a resume first.");
   }
   automationRunning = true;
+  isPaused = false;
+  mainWindow.webContents.send("automation-status", {
+    isRunning: true,
+    isPaused: false,
+  });
 
   const log = (
     msg: string,
@@ -569,12 +574,23 @@ ipcMain.handle("start-automation", async () => {
       message: (error as Error).message,
       type: "error",
     });
+  } finally {
+    automationRunning = false;
+    isPaused = false;
+    mainWindow?.webContents.send("automation-status", {
+      isRunning: false,
+      isPaused: false,
+    });
   }
 });
 
 ipcMain.on("stop-automation", () => {
   automationRunning = false;
   isPaused = false;
+  mainWindow?.webContents.send("automation-status", {
+    isRunning: false,
+    isPaused: false,
+  });
   mainWindow.webContents.send("log", {
     message: "Stopping automation and closing app...",
     type: "info",
@@ -587,6 +603,10 @@ ipcMain.on("stop-automation", () => {
 ipcMain.on("pause-automation", () => {
   if (automationRunning) {
     isPaused = true;
+    mainWindow?.webContents.send("automation-status", {
+      isRunning: true,
+      isPaused: true,
+    });
     mainWindow.webContents.send("log", {
       message: 'Automation PAUSED. Click "Continue" to resume.',
       type: "info",
@@ -597,6 +617,10 @@ ipcMain.on("pause-automation", () => {
 ipcMain.on("resume-automation", () => {
   if (automationRunning && isPaused) {
     isPaused = false;
+    mainWindow?.webContents.send("automation-status", {
+      isRunning: true,
+      isPaused: false,
+    });
     mainWindow.webContents.send("log", {
       message: "Automation RESUMED.",
       type: "info",
@@ -604,28 +628,48 @@ ipcMain.on("resume-automation", () => {
   }
 });
 
+async function processAndSaveResume(buffer: Buffer): Promise<boolean> {
+  writeFileSync(resumePath, buffer);
+
+  const parser = new PDFParse({ data: buffer });
+  const result = await parser.getText();
+  await parser.destroy();
+  const text = result.text;
+
+  console.log("Generating Target Job Persona from resume...");
+  const { persona } = await api.aiGenerateJobPersona(text);
+  console.log("Generated Persona:", persona);
+
+  console.log("Generating embedding from persona...");
+  const { embedding } = await api.aiGetEmbedding(persona);
+
+  // text = original resume (for cover letters), embedding = from persona (for matching)
+  userProfile = { text, embedding, hasResume: true };
+  writeFileSync(userDataPath, JSON.stringify(userProfile));
+
+  return true;
+}
+
+ipcMain.handle("select-resume", async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    title: "Select PDF Resume",
+    filters: [{ name: "PDF Files", extensions: ["pdf"] }],
+    properties: ["openFile"],
+  });
+
+  if (canceled || filePaths.length === 0) {
+    return { canceled: true };
+  }
+
+  const fileBuffer = readFileSync(filePaths[0]);
+  await processAndSaveResume(fileBuffer);
+  return { canceled: false, success: true };
+});
+
 // Pipeline: PDF → text → LLM generates a "target job persona" → embedding for matching
 ipcMain.handle("save-resume", async (_event, buffer: ArrayBuffer) => {
   try {
-    writeFileSync(resumePath, Buffer.from(buffer));
-
-    const parser = new PDFParse({ data: Buffer.from(buffer) });
-    const result = await parser.getText();
-    await parser.destroy();
-    const text = result.text;
-
-    console.log("Generating Target Job Persona from resume...");
-    const { persona } = await api.aiGenerateJobPersona(text);
-    console.log("Generated Persona:", persona);
-
-    console.log("Generating embedding from persona...");
-    const { embedding } = await api.aiGetEmbedding(persona);
-
-    // text = original resume (for cover letters), embedding = from persona (for matching)
-    userProfile = { text, embedding, hasResume: true };
-    writeFileSync(userDataPath, JSON.stringify(userProfile));
-
-    return true;
+    return await processAndSaveResume(Buffer.from(buffer));
   } catch (error) {
     console.error("Error saving resume:", error);
     throw new Error("Failed to save resume");

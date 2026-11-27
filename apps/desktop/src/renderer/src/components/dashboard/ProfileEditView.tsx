@@ -7,6 +7,7 @@ interface ProfileEditViewProps {
   hasResume: boolean;
   onCancel?: () => void;
   onFileUpload: (file: File) => Promise<void>;
+  onSelectResume?: () => Promise<void>;
   isParsing: boolean;
   isRunning: boolean;
 }
@@ -15,8 +16,8 @@ export function ProfileEditView({
   hasResume,
   onCancel,
   onFileUpload,
+  onSelectResume,
   isParsing,
-  isRunning,
 }: ProfileEditViewProps): JSX.Element {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -28,6 +29,14 @@ export function ProfileEditView({
     await onFileUpload(file);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
+    }
+  };
+
+  const handleClick = (): void => {
+    if (onSelectResume) {
+      onSelectResume();
+    } else {
+      fileInputRef.current?.click();
     }
   };
 
@@ -55,8 +64,8 @@ export function ProfileEditView({
         <Button
           variant="outline"
           className="w-full"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isParsing || isRunning}
+          onClick={handleClick}
+          disabled={isParsing}
         >
           {isParsing ? "Parsing..." : "Select PDF Resume"}
         </Button>

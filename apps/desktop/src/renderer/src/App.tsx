@@ -49,11 +49,53 @@ function App(): JSX.Element {
     return cleanup;
   }, []);
 
-  const handleStart = (): void => {
+  useEffect(() => {
+    // @ts-ignore
+    const cleanup = window.api.onAutomationStatus?.(
+      (status: { isRunning: boolean; isPaused: boolean }) => {
+        setIsRunning(status.isRunning);
+        setIsPaused(status.isPaused);
+      },
+    );
+    return cleanup;
+  }, []);
+
+  const handleStart = async (): Promise<void> => {
     setIsRunning(true);
     setIsPaused(false);
-    // @ts-ignore window.api is exposed in preload
-    window.api.startAutomation();
+    try {
+      // @ts-ignore window.api is exposed in preload
+      await window.api.startAutomation();
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setIsRunning(false);
+      setIsPaused(false);
+    }
+  };
+
+  const handleSelectResume = async (): Promise<void> => {
+    setIsParsing(true);
+    addLog({ message: "Selecting resume...", type: "info" });
+    try {
+      // @ts-ignore
+      const res = await window.api.selectResume();
+      if (res?.canceled) {
+        addLog({ message: "Resume selection canceled.", type: "info" });
+        return;
+      }
+      setHasResume(true);
+      addLog({ message: "Resume uploaded and parsed!", type: "success" });
+      setEditMode(false);
+    } catch (error: any) {
+      console.error(error);
+      addLog({
+        message: error?.message || "Error parsing resume",
+        type: "error",
+      });
+    } finally {
+      setIsParsing(false);
+    }
   };
 
   const handleFileUpload = async (file: File): Promise<void> => {
@@ -117,6 +159,7 @@ function App(): JSX.Element {
             hasResume={hasResume}
             onCancel={hasResume ? () => setEditMode(false) : undefined}
             onFileUpload={handleFileUpload}
+            onSelectResume={handleSelectResume}
             isParsing={isParsing}
             isRunning={isRunning}
           />

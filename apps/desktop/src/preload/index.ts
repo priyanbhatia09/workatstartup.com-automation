@@ -15,6 +15,19 @@ contextBridge.exposeInMainWorld("api", {
   resumeAutomation: () => ipcRenderer.send("resume-automation"),
   saveResume: (buffer: ArrayBuffer) =>
     ipcRenderer.invoke("save-resume", buffer),
+  selectResume: () => ipcRenderer.invoke("select-resume"),
+  onAutomationStatus: (
+    callback: (status: { isRunning: boolean; isPaused: boolean }) => void,
+  ) => {
+    const handler = (
+      _: unknown,
+      status: { isRunning: boolean; isPaused: boolean },
+    ): void => callback(status);
+    ipcRenderer.on("automation-status", handler);
+    return () => {
+      ipcRenderer.removeListener("automation-status", handler);
+    };
+  },
   downloadResume: () => ipcRenderer.invoke("download-resume"),
   onLog: (callback: (msg: LogEntry) => void) => {
     const handler = (_: unknown, msg: LogEntry): void => callback(msg);
