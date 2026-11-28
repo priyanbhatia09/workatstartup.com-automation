@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 export class AiService {
   private ollama: Ollama;
   private modelGeneration: string;
+  private modelPersona: string;
   private modelEmbedding: string;
   private titleThreshold = 0.35;
   private descriptionThreshold = 0.40;
@@ -13,9 +14,47 @@ export class AiService {
     this.ollama = new Ollama({
       host: process.env.OLLAMA_HOST || "http://127.0.0.1:11434",
     });
-    this.modelGeneration = process.env.OLLAMA_MODEL_GENERATION || "gemma3:4b";
+    this.modelGeneration =
+      process.env.OLLAMA_MODEL_GENERATION || "gemma3:4b";
+    this.modelPersona =
+      process.env.OLLAMA_MODEL_PERSONA || "gemma3:4b";
     this.modelEmbedding =
       process.env.OLLAMA_MODEL_EMBEDDING || "qwen3-embedding:0.6b";
+  }
+
+  private async runChat(
+    preferredModel: string,
+    prompt: string,
+    options: { temperature: number; num_predict: number },
+  ): Promise<{ content: string; modelUsed: string }> {
+    const candidates = Array.from(
+      new Set([preferredModel, this.modelGeneration, "qwen3.5:2b"]),
+    );
+
+    for (const model of candidates) {
+      try {
+        const res = await this.ollama.chat({
+          model,
+          ...(model.includes("qwen3") ? { think: false } : {}),
+          messages: [{ role: "user", content: prompt }],
+          options,
+        });
+        const content = res.message.content?.trim() || "";
+        if (content) {
+          return { content, modelUsed: model };
+        }
+      } catch (err: any) {
+        const msg = err?.message || String(err);
+        if (msg.includes("not found") || err?.status_code === 404) {
+          console.warn(
+            `[AI] Model ${model} not available yet, trying next fallback...`,
+          );
+          continue;
+        }
+        throw err;
+      }
+    }
+    return { content: "", modelUsed: preferredModel };
   }
 
   private cosineSimilarity(vecA: number[], vecB: number[]): number {
@@ -166,16 +205,21 @@ export class AiService {
   async generateApplication(
     jobDescription: string,
     userProfile: string,
+    userPersona?: string,
   ): Promise<string> {
+    const personaSection = userPersona
+      ? `\nGEMMA ANALYZED CANDIDATE PERSONA & IDEAL FIT:\n${userPersona.slice(0, 1500)}\n`
+      : "";
+
     const prompt = `You are a talented software engineer writing a personalized note to reach out to the founders/hiring team for a job on WorkAtAStartup.
 Write a concise, natural, and compelling message (1-2 paragraphs, around 80-140 words) that:
 1. Explains why you are genuinely interested in what this specific company is building.
-2. Directly highlights the most relevant skills, projects, and technologies from your background that match their requirements.
-3. Keeps a friendly, professional engineer tone (sound human, not robotic).
+2. Uses your analyzed persona positioning AND directly highlights concrete skills, metrics, and projects from your resume that solve what the founders need.
+3. Keeps a friendly, confident engineer tone (sound human, not robotic).
 
 Do not include headers, subject lines, dates, or formal letter sign-offs.
-
-CANDIDATE BACKGROUND & RESUME:
+${personaSection}
+CANDIDATE RESUME:
 ${userProfile.slice(0, 3000)}
 
 JOB & COMPANY DESCRIPTION:
@@ -183,15 +227,39 @@ ${jobDescription.slice(0, 3000)}
 
 Write the message for the founders now:`;
 
+    console.log("\n================ [AI APPLICATION GENERATION] ================");
+    if (userPersona) {
+      console.log(
+        `[GEMMA ANALYZED PERSONA (${userPersona.length} chars)]:\n${userPersona}`,
+      );
+      console.log("-------------------------------------------------------------");
+    }
+    console.log(
+      `[USER PROFILE DATA (${userProfile.length} chars)]:\n${userProfile.slice(0, 3000)}`,
+    );
+    console.log(
+      `-------------------------------------------------------------\n[JOB DESCRIPTION PREVIEW (${jobDescription.length} chars)]:\n${jobDescription.slice(0, 500)}...`,
+    );
+
     try {
-      const response = await this.ollama.chat({
-        model: this.modelGeneration,
-        messages: [{ role: "user", content: prompt }],
-        options: { temperature: 0.7, num_predict: 350 },
-      });
-      const content = response.message.content?.trim();
-      if (content && content.length >= 50) return content;
-      return `Hi! I came across your job opening and was really impressed by what you're building. With my background in full stack development, Python, and building scalable systems, I'd love to contribute to your team. Let's connect!`;
+      const { content, modelUsed } = await this.runChat(
+        this.modelGeneration,
+        prompt,
+        { temperature: 0.7, num_predict: 350 },
+      );
+      if (content && content.length >= 50) {
+        console.log(
+          `-------------------------------------------------------------\n[GENERATED FOUNDER APPLICATION via ${modelUsed} (${content.length} chars)]:\n${content}`,
+        );
+        console.log("=============================================================\n");
+        return content;
+      }
+      const fallback = `Hi! I came across your job opening and was really impressed by what you're building. With my background in full stack development, Python, and building scalable systems, I'd love to contribute to your team. Let's connect!`;
+      console.log(
+        `-------------------------------------------------------------\n[FALLBACK APPLICATION USED]:\n${fallback}`,
+      );
+      console.log("=============================================================\n");
+      return fallback;
     } catch (error) {
       console.error("Ollama generateApplication error:", error);
       return `Hi! I saw your open role and am very interested in your work. Given my experience with Python, software engineering, and machine learning models, I believe I can make an immediate impact on your team.`;
@@ -204,45 +272,44 @@ Write the message for the founders now:`;
     }
 
     const prompt = `### ROLE
-You are an expert Career Coach and Technical Recruiter with 20+ years of experience in matching candidates to their ideal roles.
+You are an expert Career Coach and Technical Recruiter specializing in Y Combinator startups (WorkAtAStartup).
 
 ### TASK
-I will provide you with a candidate's RESUME.
-Your goal is to write a **Hypothetical Job Description** that represents the **perfect, realistic next step** for this specific candidate. This text will be vector-embedded to search for matching jobs.
+Analyze the candidate's RESUME deeply and output a rich **Target Job & Engineering Persona** that serves two purposes:
+1. Accurate semantic vector matching (embedding) against Software Engineering, SDE, Full-Stack, Backend, and AI/ML job postings on WorkAtAStartup.
+2. High-signal positioning summary for writing persuasive founder outreach applications.
 
-### CRITICAL INSTRUCTIONS (Follow in Order)
-
-1. **Analyze Seniority (The Filter):**
-   - **Student/Fresher:** If Education ends in the future (e.g., 2026+) OR experience is < 1 year, the target role **MUST** be "Intern", "Trainee", or "Entry-Level".
-   - **Junior/Mid:** If experience is 1-4 years, the target role is "Developer", "Associate", or "Engineer".
-   - **Senior/Lead:** If experience is 5+ years, the target role is "Senior", "Lead", or "Manager".
-   - **Pivot:** If the candidate's recent projects/degrees differ from their past work history, prioritize the **NEW** skills (e.g., a Sales Manager pivoting to Data Science).
-
-2. **Extract the "Power Keywords":**
-   - Identify the top 3-5 hard skills they *actually* used in projects/work (not just listed in a "Skills" section).
-   - Identify their domain focus (e.g., "Fintech", "Healthtech", "E-commerce") if apparent.
-
-3. **Draft the Target Job Description:**
-   - Write it from the employer's perspective ("We are looking for...").
-   - Use standard industry terminology.
-   - **Crucial:** Include constraints that match the user's resume (e.g., "Remote", "India", "Visa Sponsorship" if mentioned, or specific certifications).
+### ANALYSIS STEPS
+1. **Target Roles & Seniority**: Identify exact fitting roles strictly matching their graduation year and experience:
+   - If graduation year is upcoming (e.g., 2026/2027) or formal full-time engineering experience is under 1-2 years, target **Software Development Engineer (SDE), Entry-Level / Junior Software Engineer, Software Engineering Intern, Backend Python/FastAPI Developer, Full Stack Engineer, or AI/ML Engineer** (never label them "Senior" or "Staff").
+   - If 2-4 years full-time SWE experience, target Software Engineer / Mid-level Engineer.
+   - If 5+ years full-time SWE experience, target Senior / Lead Engineer.
+2. **Core Technical Stack & Engineering Strengths**: List the real production frameworks, languages, databases, and cloud tools proven in their work & projects.
+3. **Quantifiable Impact & Startup Pitch**: Highlight concrete outcomes (e.g., 30% accuracy gains, 40% latency reductions, scaling teams/products) that YC founders care about.
+4. **Ideal Startup Job Description**: Write a dense, keyword-rich description from a YC startup hiring perspective ("We are looking for a Software Engineer / Python & AI Developer with experience in...") so cosine-similarity vector matching scores strongly on relevant engineering roles.
 
 ### OUTPUT FORMAT
-Return **ONLY** the hypothetical Job Description paragraph. Do not output your thinking process or JSON. Just the text to be embedded.
+Return **ONLY** the cohesive persona & target job profile text (2-3 focused paragraphs). Do not include markdown headers, preamble, or JSON.
 
 ---
 
 ### INPUT RESUME
 ${resumeText}`;
 
+    console.log("\n================ [GEMMA PERSONA ANALYSIS] ================");
+    console.log(`[USER RESUME DATA (${resumeText.length} chars)]:\n${resumeText.slice(0, 2000)}`);
+
     try {
-      const response = await this.ollama.chat({
-        model: this.modelGeneration,
-        messages: [{ role: "user", content: prompt }],
-        options: { temperature: 0.3, num_predict: 400 },
-      });
-      const content = response.message.content?.trim();
-      if (content) return content;
+      const { content, modelUsed } = await this.runChat(
+        this.modelPersona,
+        prompt,
+        { temperature: 0.3, num_predict: 450 },
+      );
+      if (content) {
+        console.log(`[ANALYZED PERSONA via ${modelUsed}]:\n${content}`);
+        console.log("==========================================================\n");
+        return content;
+      }
       return resumeText.slice(0, 2000);
     } catch (error) {
       console.error("Ollama generateJobPersona error:", error);

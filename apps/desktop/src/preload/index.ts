@@ -48,6 +48,13 @@ contextBridge.exposeInMainWorld("api", {
       ipcRenderer.removeListener("auth-changed", handler);
     };
   },
+  onAuthError: (callback: (message: string) => void) => {
+    const handler = (_: unknown, message: string): void => callback(message);
+    ipcRenderer.on("auth-error", handler);
+    return () => {
+      ipcRenderer.removeListener("auth-error", handler);
+    };
+  },
   directGoogleLogin: () => ipcRenderer.send("direct-google-login"),
   browserEmailLogin: () => ipcRenderer.send("browser-email-login"),
   browserGoHome: () => ipcRenderer.send("browser-go-home"),

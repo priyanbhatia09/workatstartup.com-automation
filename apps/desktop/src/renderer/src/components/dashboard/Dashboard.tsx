@@ -111,8 +111,8 @@ export function Dashboard({ onBack }: { onBack: () => void }) {
                 </div>
               </div>
 
-              {app.matchScore && (
-                <div className="text-xs text-muted-foreground mt-1">
+              {app.matchScore !== null && app.matchScore !== undefined && (
+                <div className="text-xs font-medium text-muted-foreground mt-1">
                   Match Score: {app.matchScore.toFixed(0)}%
                 </div>
               )}

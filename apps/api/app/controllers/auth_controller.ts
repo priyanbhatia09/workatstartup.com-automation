@@ -9,6 +9,52 @@ let currentUser: {
   name: string | null;
   picture: string | null;
 } | null = null;
+let loggedOut = false;
+let authPending = false;
+let lastAuthError: string | null = null;
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderAuthPage(opts: {
+  title: string;
+  heading: string;
+  message: string;
+  isError?: boolean;
+  user?: { name: string | null; email: string; picture: string | null };
+}): string {
+  const borderColor = opts.isError ? "#ef4444" : "#1f2937";
+  const headingColor = opts.isError ? "#ef4444" : "#f8fafc";
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <title>${escapeHtml(opts.title)}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; background: #090d16; color: #f8fafc; margin: 0;">
+  <div style="background: #111827; padding: 36px; border-radius: 16px; text-align: center; max-width: 440px; box-shadow: 0 20px 40px rgba(0,0,0,0.6); border: 1px solid ${borderColor};">
+    ${opts.user?.picture ? `<img src="${escapeHtml(opts.user.picture)}" style="width: 72px; height: 72px; border-radius: 50%; margin-bottom: 16px; border: 2px solid #3b82f6;" />` : ""}
+    <h2 style="margin: 0 0 8px; font-size: 22px; color: ${headingColor};">${escapeHtml(opts.heading)}</h2>
+    ${opts.user?.email ? `<p style="color: #9ca3af; font-size: 14px; margin: 0 0 18px;">${escapeHtml(opts.user.email)}</p>` : ""}
+    ${
+      opts.isError
+        ? `<p style="color: #cbd5e1; font-size: 14px; line-height: 1.5; margin: 0 0 20px; word-break: break-word;">${escapeHtml(opts.message)}</p>`
+        : `<div style="background: #064e3b; color: #34d399; font-size: 13px; font-weight: 600; padding: 8px 16px; border-radius: 8px; display: inline-block; margin-bottom: 20px;">✓ ${escapeHtml(opts.message)}</div>`
+    }
+    <p style="color: #6b7280; font-size: 12px; margin: 0 0 16px;">You can close this tab and return to the Elip AI desktop app.</p>
+    <button onclick="window.close()" style="background: #1f2937; color: #f8fafc; border: 1px solid #374151; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 13px;">Close Tab</button>
+  </div>
+  ${opts.isError ? "" : "<script>setTimeout(() => { window.close(); }, 3500);</script>"}
+</body>
+</html>`;
+}
 
 export default class AuthController {
   private getClientId(): string {
@@ -40,6 +86,9 @@ export default class AuthController {
       });
     }
 
+    lastAuthError = null;
+    authPending = true;
+
     const callbackUrl = this.getCallbackUrl();
     const params = new URLSearchParams({
       client_id: clientId,
@@ -62,18 +111,17 @@ export default class AuthController {
     const errorParam = request.input("error");
 
     if (errorParam || !code) {
-      return response.send(`
-        <!DOCTYPE html>
-        <html>
-        <head><title>Authentication Failed</title></head>
-        <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; background: #0f172a; color: white; margin: 0;">
-          <div style="background: #1e293b; padding: 32px; border-radius: 12px; text-align: center; max-width: 400px; border: 1px solid #ef4444;">
-            <h2 style="color: #ef4444; margin: 0 0 12px;">Authentication Failed</h2>
-            <p style="color: #94a3b8; font-size: 14px;">${errorParam || "No authorization code returned from Google."}</p>
-          </div>
-        </body>
-        </html>
-      `);
+      const msg = errorParam || "No authorization code returned from Google.";
+      authPending = false;
+      lastAuthError = msg;
+      return response.send(
+        renderAuthPage({
+          title: "Authentication Failed",
+          heading: "Authentication Failed",
+          message: msg,
+          isError: true,
+        }),
+      );
     }
 
     const clientId = this.getClientId();
@@ -120,61 +168,66 @@ export default class AuthController {
         picture?: string;
       };
 
-      // Upsert user in database
-      const user = await prisma.user.upsert({
-        where: { googleId: profile.sub },
-        update: {
-          email: profile.email,
-          name: profile.name || null,
-          picture: profile.picture || null,
-        },
-        create: {
-          googleId: profile.sub,
-          email: profile.email,
-          name: profile.name || null,
-          picture: profile.picture || null,
+      // Find by googleId or email so switching/reconnecting accounts never hits unique conflicts
+      const existing = await prisma.user.findFirst({
+        where: {
+          OR: [{ googleId: profile.sub }, { email: profile.email }],
         },
       });
 
-      currentUser = user;
+      const user = existing
+        ? await prisma.user.update({
+            where: { id: existing.id },
+            data: {
+              googleId: profile.sub,
+              email: profile.email,
+              name: profile.name || null,
+              picture: profile.picture || null,
+            },
+          })
+        : await prisma.user.create({
+            data: {
+              googleId: profile.sub,
+              email: profile.email,
+              name: profile.name || null,
+              picture: profile.picture || null,
+            },
+          });
 
-      return response.send(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>Connected to Elip AI</title>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        </head>
-        <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; background: #090d16; color: #f8fafc; margin: 0;">
-          <div style="background: #111827; padding: 40px; border-radius: 16px; text-align: center; max-width: 420px; box-shadow: 0 20px 40px rgba(0,0,0,0.6); border: 1px solid #1f2937;">
-            ${user.picture ? `<img src="${user.picture}" style="width: 72px; height: 72px; border-radius: 50%; margin-bottom: 16px; border: 2px solid #3b82f6;" />` : ""}
-            <h2 style="margin: 0 0 6px; font-size: 22px;">Welcome, ${user.name || "User"}!</h2>
-            <p style="color: #9ca3af; font-size: 14px; margin: 0 0 20px;">${user.email}</p>
-            <div style="background: #064e3b; color: #34d399; font-size: 13px; font-weight: 600; padding: 8px 16px; border-radius: 8px; display: inline-block; margin-bottom: 20px;">
-              ✓ Connected with Elip AI
-            </div>
-            <p style="color: #6b7280; font-size: 12px; margin: 0;">You can close this tab and return to the Elip AI desktop app.</p>
-          </div>
-          <script>
-            setTimeout(() => { window.close(); }, 3500);
-          </script>
-        </body>
-        </html>
-      `);
+      currentUser = user;
+      loggedOut = false;
+      authPending = false;
+      lastAuthError = null;
+
+      return response.send(
+        renderAuthPage({
+          title: "Connected to Elip AI",
+          heading: `Welcome, ${user.name || "User"}!`,
+          message: "Connected with Elip AI",
+          user,
+        }),
+      );
     } catch (error: any) {
       console.error("Google OAuth callback error:", error);
-      return response.status(500).send(`
-        <!DOCTYPE html>
-        <html>
-        <head><title>Authentication Error</title></head>
-        <body style="font-family: sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; background: #0f172a; color: white;">
-          <div style="background: #1e293b; padding: 32px; border-radius: 12px; text-align: center; max-width: 450px;">
-            <h2 style="color: #ef4444;">Login Error</h2>
-            <p style="color: #94a3b8; font-size: 14px;">${error.message}</p>
-          </div>
-        </body>
-        </html>
-      `);
+      const rawMessage = error?.message || "Google authentication failed";
+      const friendlyMessage =
+        rawMessage.includes("ECONNREFUSED") ||
+        rawMessage.includes("prisma.") ||
+        rawMessage.includes("Prisma")
+          ? "Database connection error. Please verify PostgreSQL (Docker dockpost) is running."
+          : rawMessage;
+
+      authPending = false;
+      lastAuthError = friendlyMessage;
+
+      return response.status(500).send(
+        renderAuthPage({
+          title: "Authentication Error",
+          heading: "Login Error",
+          message: friendlyMessage,
+          isError: true,
+        }),
+      );
     }
   }
 
@@ -182,15 +235,23 @@ export default class AuthController {
    * Return current authenticated user
    */
   async me({ response }: HttpContext) {
-    if (!currentUser) {
-      const firstUser = await prisma.user.findFirst({
-        orderBy: { updatedAt: "desc" },
-      });
-      if (firstUser) {
-        currentUser = firstUser;
+    if (!currentUser && !loggedOut) {
+      try {
+        const firstUser = await prisma.user.findFirst({
+          orderBy: { updatedAt: "desc" },
+        });
+        if (firstUser) {
+          currentUser = firstUser;
+        }
+      } catch (err) {
+        console.error("Failed to fetch user in /auth/me:", err);
       }
     }
-    return response.json({ user: currentUser });
+    return response.json({
+      user: currentUser,
+      pending: authPending,
+      error: lastAuthError,
+    });
   }
 
   /**
@@ -198,6 +259,9 @@ export default class AuthController {
    */
   async logout({ response }: HttpContext) {
     currentUser = null;
+    loggedOut = true;
+    authPending = false;
+    lastAuthError = null;
     return response.json({ success: true });
   }
 }

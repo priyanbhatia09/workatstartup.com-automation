@@ -58,9 +58,10 @@ export default class AiController {
   }
 
   async generateApplication({ request, response }: HttpContext) {
-    const { jobDescription, userProfile } = request.only([
+    const { jobDescription, userProfile, userPersona } = request.only([
       "jobDescription",
       "userProfile",
+      "userPersona",
     ]);
 
     if (!jobDescription || !userProfile) {
@@ -72,6 +73,7 @@ export default class AiController {
     const coverLetter = await this.aiService.generateApplication(
       jobDescription,
       userProfile,
+      userPersona,
     );
     return { coverLetter };
   }

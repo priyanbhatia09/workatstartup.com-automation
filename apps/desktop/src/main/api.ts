@@ -138,10 +138,11 @@ export const api = {
   aiGenerateApplication: async (
     jobDescription: string,
     userProfile: string,
+    userPersona?: string,
   ) => {
     return request<{ coverLetter: string }>("/ai/generate-application", {
       method: "POST",
-      body: JSON.stringify({ jobDescription, userProfile }),
+      body: JSON.stringify({ jobDescription, userProfile, userPersona }),
     });
   },
 
@@ -158,6 +159,8 @@ export const api = {
         name: string | null;
         picture: string | null;
       } | null;
+      pending?: boolean;
+      error?: string | null;
     }>("/auth/me");
   },
 

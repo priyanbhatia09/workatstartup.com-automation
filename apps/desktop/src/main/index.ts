@@ -24,6 +24,7 @@ let isPaused = false;
 
 interface UserData {
   text: string;
+  persona?: string;
   embedding: number[];
   hasResume: boolean;
 }
@@ -56,6 +57,12 @@ function createWindow(): void {
 
   mainWindow.on("ready-to-show", () => {
     mainWindow.show();
+  });
+
+  mainWindow.on("focus", () => {
+    if (pollAuthInterval) {
+      checkAuthPollCompletion();
+    }
   });
 
   // Layout: left 450px = React control panel, right = live WorkAtAStartup browsing
@@ -318,7 +325,7 @@ ipcMain.handle("start-automation", async () => {
         } catch {
           // Element may not be visible
         }
-        const listScrollY = await page.evaluate(() => window.scrollY);
+        const listScrollY = await page.evaluate(() => window.scrollY).catch(() => 0);
         await page.goto(companyUrl);
 
         try {
@@ -413,7 +420,7 @@ ipcMain.handle("start-automation", async () => {
               continue;
             }
 
-            log(`Title looks relevant!`, {
+            log(`Title looks relevant! (${titleResult.score}% match)`, {
               type: "match",
               jobTitle,
               matchScore: titleResult.score,
@@ -456,7 +463,7 @@ ipcMain.handle("start-automation", async () => {
                 );
 
                 if (!fitResult.relevant) {
-                  log("Not a good fit, skipping.", {
+                  log(`Not a good fit (${fitResult.score}% match), skipping.`, {
                     type: "skip",
                     jobTitle,
                     matchScore: fitResult.score,
@@ -465,15 +472,20 @@ ipcMain.handle("start-automation", async () => {
                     jobTitle,
                     relativeUrl.replace("/companies/", ""),
                     fullJobUrl,
-                    `Description mismatch (Score: ${fitResult.score})`,
+                    `Description mismatch (Score: ${fitResult.score}%)`,
                     fitResult.score,
                   );
                 } else {
-                  log("Good fit! Generating application...", {
-                    type: "success",
-                    jobTitle,
-                    matchScore: fitResult.score,
-                  });
+                  const displayMatchScore =
+                    fitResult.score >= 0 ? fitResult.score : titleResult.score;
+                  log(
+                    `Good fit (${displayMatchScore}% match)! Generating application...`,
+                    {
+                      type: "success",
+                      jobTitle,
+                      matchScore: displayMatchScore,
+                    },
+                  );
 
                   const applyBtn = page
                     .locator(
@@ -498,15 +510,27 @@ ipcMain.handle("start-automation", async () => {
                   if (await textArea.isVisible()) {
                     await scrollAndHighlight(page, textArea);
 
+                    console.log(
+                      `\n[USER DATA PASSED TO AI FOR "${jobTitle}" (${displayMatchScore}% match)]:\n--- RESUME (${userProfile.text.length} chars) ---\n${userProfile.text}\n--- GEMMA ANALYZED PERSONA ---\n${userProfile.persona || "(Not yet generated - using resume directly)"}\n`,
+                    );
                     const { coverLetter } = await api.aiGenerateApplication(
                       jobDescriptionText,
                       userProfile.text,
+                      userProfile.persona,
                     );
-                    log(`Filled application (${coverLetter.length} chars).`, {
-                      jobTitle,
-                    });
+                    console.log(
+                      `\n[GENERATED APPLICATION FOR "${jobTitle}" (${coverLetter.length} chars, ${displayMatchScore}% match)]:\n${coverLetter}\n`,
+                    );
+                    log(
+                      `Filled application (${coverLetter.length} chars) — ${displayMatchScore}% match`,
+                      {
+                        type: "success",
+                        jobTitle,
+                        matchScore: displayMatchScore,
+                      },
+                    );
 
-                    await textArea.fill(coverLetter);
+                    await textArea.fill(coverLetter, { timeout: 5000 });
                     await textArea.dispatchEvent("input");
                     await textArea.dispatchEvent("change");
 
@@ -516,7 +540,7 @@ ipcMain.handle("start-automation", async () => {
                         jobTitle,
                         companyName: relativeUrl.replace("/companies/", ""),
                         jobUrl: fullJobUrl,
-                        matchScore: fitResult.score,
+                        matchScore: displayMatchScore,
                       });
 
                       const savedApp = await api.createApplication({
@@ -525,12 +549,16 @@ ipcMain.handle("start-automation", async () => {
                         jobUrl: fullJobUrl,
                         coverLetter,
                         status: "submitted",
-                        matchScore: fitResult.score,
+                        matchScore: displayMatchScore,
                       });
-                      log("Application saved to database.", {
-                        type: "success",
-                        jobTitle,
-                      });
+                      log(
+                        `Application saved to database (${displayMatchScore}% match).`,
+                        {
+                          type: "success",
+                          jobTitle,
+                          matchScore: displayMatchScore,
+                        },
+                      );
                       console.log("Saved app ID:", savedApp.id);
                     } catch (e) {
                       console.error("Failed to save application:", e);
@@ -550,11 +578,11 @@ ipcMain.handle("start-automation", async () => {
                       isPaused: true,
                     });
                     log(
-                      `Application filled for founders! Review on the right and click "Send". Then click "Continue Applying" to proceed.`,
+                      `Application filled for founders (${displayMatchScore}% match)! Review on the right and click "Send". Then click "Continue Applying" to proceed.`,
                       {
                         type: "success",
                         jobTitle,
-                        matchScore: fitResult.score,
+                        matchScore: displayMatchScore,
                       },
                     );
 
@@ -692,13 +720,16 @@ async function processAndSaveResume(buffer: Buffer): Promise<boolean> {
   if (!persona || persona.length < 10) {
     persona = text.slice(0, 2000);
   }
-  console.log("Using Persona for embedding (len " + persona.length + "):", persona.slice(0, 80) + "...");
+  console.log(
+    `\n[DESKTOP GEMMA PERSONA ANALYZED (${persona.length} chars)]:\n${persona}\n`,
+  );
 
-  console.log("Generating embedding from persona...");
+  console.log("Generating embedding from Gemma persona...");
   const { embedding } = await api.aiGetEmbedding(persona);
+  console.log(`Embedding generated (${embedding.length} dimensions).`);
 
-  // text = original resume (for cover letters), embedding = from persona (for matching)
-  userProfile = { text, embedding, hasResume: true };
+  // text = original resume, persona = Gemma-analyzed embedding persona, embedding = vector
+  userProfile = { text, persona, embedding, hasResume: true };
   writeFileSync(userDataPath, JSON.stringify(userProfile));
 
   return true;
@@ -773,28 +804,60 @@ ipcMain.handle("get-auth-user", async () => {
 
 let pollAuthInterval: NodeJS.Timeout | null = null;
 
+async function checkAuthPollCompletion(): Promise<boolean> {
+  try {
+    const { user, pending, error } = await api.getAuthUser();
+    if (user) {
+      setUserId(user.id);
+      mainWindow?.webContents.send("auth-changed", user);
+      if (pollAuthInterval) {
+        clearInterval(pollAuthInterval);
+        pollAuthInterval = null;
+      }
+      return true;
+    }
+    if (error || pending === false) {
+      mainWindow?.webContents.send(
+        "auth-error",
+        error || "Google authentication did not complete.",
+      );
+      if (pollAuthInterval) {
+        clearInterval(pollAuthInterval);
+        pollAuthInterval = null;
+      }
+      return true;
+    }
+  } catch {
+    // Keep polling on transient connection errors
+  }
+  return false;
+}
+
 ipcMain.handle("connect-google-oauth", async () => {
   try {
     const { url } = await api.getGoogleAuthUrl();
     await shell.openExternal(url);
 
-    // Poll for authentication completion
-    if (pollAuthInterval) clearInterval(pollAuthInterval);
+    // Poll for authentication completion or failure
+    if (pollAuthInterval) {
+      clearInterval(pollAuthInterval);
+      pollAuthInterval = null;
+    }
     let attempts = 0;
     pollAuthInterval = setInterval(async () => {
       attempts++;
       if (attempts > 60) {
-        if (pollAuthInterval) clearInterval(pollAuthInterval);
+        if (pollAuthInterval) {
+          clearInterval(pollAuthInterval);
+          pollAuthInterval = null;
+        }
+        mainWindow?.webContents.send(
+          "auth-error",
+          "Google login timed out. Click to try again.",
+        );
         return;
       }
-      try {
-        const { user } = await api.getAuthUser();
-        if (user) {
-          setUserId(user.id);
-          mainWindow?.webContents.send("auth-changed", user);
-          if (pollAuthInterval) clearInterval(pollAuthInterval);
-        }
-      } catch {}
+      await checkAuthPollCompletion();
     }, 1500);
 
     return { success: true };
@@ -806,6 +869,10 @@ ipcMain.handle("connect-google-oauth", async () => {
 
 ipcMain.handle("logout-google-oauth", async () => {
   try {
+    if (pollAuthInterval) {
+      clearInterval(pollAuthInterval);
+      pollAuthInterval = null;
+    }
     await api.logout();
     mainWindow?.webContents.send("auth-changed", null);
     return { success: true };
@@ -817,6 +884,7 @@ ipcMain.handle("logout-google-oauth", async () => {
 
 ipcMain.on("direct-google-login", () => {
   if (view) {
+    view.webContents.stop();
     view.webContents.loadURL(
       "https://account.ycombinator.com/google/start?continue=https%3A%2F%2Fwww.workatastartup.com%2Fcompanies",
     );
@@ -825,6 +893,7 @@ ipcMain.on("direct-google-login", () => {
 
 ipcMain.on("browser-email-login", () => {
   if (view) {
+    view.webContents.stop();
     view.webContents.loadURL(
       "https://account.ycombinator.com/?continue=https%3A%2F%2Fwww.workatastartup.com%2Fcompanies",
     );
@@ -833,13 +902,14 @@ ipcMain.on("browser-email-login", () => {
 
 ipcMain.on("browser-go-home", () => {
   if (view) {
-    view.webContents.loadURL("https://www.workatastartup.com/companies");
+    view.webContents.stop();
+    view.webContents.loadURL("https://www.workatastartup.com/");
   }
 });
 
 ipcMain.on("browser-go-back", () => {
-  if (view && view.webContents.canGoBack()) {
-    view.webContents.goBack();
+  if (view && view.webContents.navigationHistory.canGoBack()) {
+    view.webContents.navigationHistory.goBack();
   }
 });
 

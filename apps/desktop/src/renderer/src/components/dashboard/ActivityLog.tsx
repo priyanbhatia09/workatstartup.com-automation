@@ -90,7 +90,13 @@ function LogEntryRow({ log }: { log: LogEntry }): JSX.Element {
               isGood && "bg-emerald-500 hover:bg-emerald-500",
             )}
           >
-            {isGood ? "Match" : "Skip"}
+            {isGood
+              ? hasScore
+                ? `Match ${log.matchScore}%`
+                : "Match"
+              : hasScore
+                ? `Skip ${log.matchScore}%`
+                : "Skip"}
           </Badge>
         </div>
         <p

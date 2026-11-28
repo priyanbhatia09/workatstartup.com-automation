@@ -15,7 +15,7 @@
     ]
   },
   "scripts": {
-    "dev": "env -u ELECTRON_RUN_AS_NODE concurrently \"npm run dev:api\" \"npm run dev:desktop\" --kill-others --names \"API,DESKTOP\" -c \"bgBlue.bold,bgMagenta.bold\"",
+    "dev": "node scripts/ensure-db.mjs && env -u ELECTRON_RUN_AS_NODE concurrently \"npm run dev:api\" \"npm run dev:desktop\" --kill-others --names \"API,DESKTOP\" -c \"bgBlue.bold,bgMagenta.bold\"",
     "dev:api": "npm run dev --workspace api",
     "dev:desktop": "env -u ELECTRON_RUN_AS_NODE npm run dev --workspace elip-ai",
     "build": "npm run build --workspaces --if-present",

@@ -31,10 +31,18 @@ export function BrowserToolbar(): JSX.Element {
     const cleanup = window.api?.onAuthChange?.((u: AuthUser | null) => {
       setUser(u);
       setIsConnecting(false);
+      setErrorMessage(null);
+    });
+
+    // @ts-ignore
+    const cleanupError = window.api?.onAuthError?.((message: string) => {
+      setIsConnecting(false);
+      setErrorMessage(message);
     });
 
     return () => {
       cleanup?.();
+      cleanupError?.();
     };
   }, []);
 
@@ -163,7 +171,6 @@ export function BrowserToolbar(): JSX.Element {
             size="sm"
             className="w-full flex items-center justify-center gap-2 border-blue-200 dark:border-blue-900/40 hover:bg-blue-50 dark:hover:bg-blue-950/20 text-blue-600 dark:text-blue-400 font-medium cursor-pointer"
             onClick={handleConnectGoogleOAuth}
-            disabled={isConnecting}
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
               <path
@@ -185,7 +192,7 @@ export function BrowserToolbar(): JSX.Element {
             </svg>
             <span className="truncate">
               {isConnecting
-                ? "Waiting in browser..."
+                ? "Waiting in browser... (Click to retry)"
                 : "Connect with Google OAuth"}
             </span>
           </Button>
