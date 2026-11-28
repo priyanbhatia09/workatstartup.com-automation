@@ -329,25 +329,42 @@ ipcMain.handle("start-automation", async () => {
           continue;
         }
 
-        const jobLinks = await page.locator('a[href*="/jobs/"]').all();
+        const allCandidateLinks = await page.locator('a[href*="/jobs/"]').all();
+        const validJobItems: { link: any; fullJobUrl: string; jobTitle: string }[] = [];
+        const seenCompanyJobUrls = new Set<string>();
 
-        if (jobLinks.length > 0) {
-          log(`Found ${jobLinks.length} job(s) at this company.`);
+        for (const candidateLink of allCandidateLinks) {
+          const rawHref = await candidateLink.getAttribute("href");
+          if (!rawHref) continue;
 
-          for (const jobLink of jobLinks) {
+          // Real job postings have numeric IDs like /jobs/95720 or /jobs/124787
+          // Exclude footer/category directory links like /jobs/r/..., /jobs/l/..., /jobs/san-francisco/...
+          if (!/\/jobs\/\d+/.test(rawHref)) continue;
+
+          const fullJobUrl = getFullUrl(rawHref);
+          if (seenCompanyJobUrls.has(fullJobUrl)) continue;
+
+          const title = (await candidateLink.innerText()).trim();
+          if (title.length < 3 || /^(view|apply|see|open)\s*job/i.test(title)) continue;
+
+          seenCompanyJobUrls.add(fullJobUrl);
+          validJobItems.push({
+            link: candidateLink,
+            fullJobUrl,
+            jobTitle: title,
+          });
+        }
+
+        if (validJobItems.length > 0) {
+          log(`Found ${validJobItems.length} job(s) at this company.`);
+
+          for (const { link: jobLink, fullJobUrl, jobTitle } of validJobItems) {
             while (isPaused && automationRunning) {
               await new Promise((resolve) => setTimeout(resolve, 500));
             }
             if (!automationRunning) break;
 
             await scrollAndHighlight(page, jobLink);
-
-            const jobTitle = (await jobLink.innerText()).trim();
-            const rawJobHref = await jobLink.getAttribute("href");
-
-            if (!rawJobHref) continue;
-
-            const fullJobUrl = getFullUrl(rawJobHref);
 
             const recordSkippedJob = async (
               jobTitle: string,
@@ -373,12 +390,6 @@ ipcMain.handle("start-automation", async () => {
                 console.error(`Failed to record skipped job: ${jobTitle}`, e);
               }
             };
-
-            if (
-              jobTitle.length < 5 ||
-              /^(view|apply|see|open)\s/i.test(jobTitle)
-            )
-              continue;
 
             log(`Checking title match...`, { jobTitle });
             const titleResult = await api.aiCheckJobRelevance(
