@@ -161,12 +161,11 @@ Write the application now:`;
       const response = await this.ollama.chat({
         model: this.modelGeneration,
         messages: [{ role: "user", content: prompt }],
-        options: { temperature: 0.7, num_predict: 200 },
+        options: { temperature: 0.7, num_predict: 350 },
       });
-      return (
-        response.message.content.trim() ||
-        "Hi! I am interested in this role and believe my skills would be a great fit for your team."
-      );
+      const content = response.message.content?.trim();
+      if (content) return content;
+      return `Hi! I'm interested in this role. Based on my experience and skills, I believe I would be a great fit for your team.`;
     } catch (error) {
       console.error("Ollama generateApplication error:", error);
       return `Hi! I'm interested in this role. Based on my experience and skills, I believe I would be a great fit for your team.`;
@@ -214,12 +213,14 @@ ${resumeText}`;
       const response = await this.ollama.chat({
         model: this.modelGeneration,
         messages: [{ role: "user", content: prompt }],
-        options: { temperature: 0.3, num_predict: 180 },
+        options: { temperature: 0.3, num_predict: 400 },
       });
-      return response.message.content.trim();
+      const content = response.message.content?.trim();
+      if (content) return content;
+      return resumeText.slice(0, 2000);
     } catch (error) {
       console.error("Ollama generateJobPersona error:", error);
-      return resumeText;
+      return resumeText.slice(0, 2000);
     }
   }
 }

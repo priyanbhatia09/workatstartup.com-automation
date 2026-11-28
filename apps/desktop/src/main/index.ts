@@ -659,8 +659,19 @@ async function processAndSaveResume(buffer: Buffer): Promise<boolean> {
   }
 
   console.log("Generating Target Job Persona from resume...");
-  const { persona } = await api.aiGenerateJobPersona(text);
-  console.log("Generated Persona:", persona);
+  let persona = "";
+  try {
+    const res = await api.aiGenerateJobPersona(text);
+    persona = (res?.persona || "").trim();
+  } catch (err) {
+    console.warn("Failed to generate persona from AI, fallback to resume text:", err);
+  }
+
+  // Ensure persona is never empty (prevents 400 Bad Request on empty embedding input)
+  if (!persona || persona.length < 10) {
+    persona = text.slice(0, 2000);
+  }
+  console.log("Using Persona for embedding (len " + persona.length + "):", persona.slice(0, 80) + "...");
 
   console.log("Generating embedding from persona...");
   const { embedding } = await api.aiGetEmbedding(persona);
