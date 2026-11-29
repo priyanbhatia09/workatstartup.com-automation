@@ -167,15 +167,21 @@ export class AiService {
     jobDescription: string,
     userProfile: string,
   ): Promise<string> {
-    const prompt = `You are a job applicant writing a cover letter. Write a professional, personalized, and concise application based on the job description and user profile below. Do not include any headers, greetings, or sign-offs — just the body text.
+    const prompt = `You are a talented software engineer writing a personalized note to reach out to the founders/hiring team for a job on WorkAtAStartup.
+Write a concise, natural, and compelling message (1-2 paragraphs, around 80-140 words) that:
+1. Explains why you are genuinely interested in what this specific company is building.
+2. Directly highlights the most relevant skills, projects, and technologies from your background that match their requirements.
+3. Keeps a friendly, professional engineer tone (sound human, not robotic).
 
-USER PROFILE:
-${userProfile}
+Do not include headers, subject lines, dates, or formal letter sign-offs.
 
-JOB DESCRIPTION:
-${jobDescription}
+CANDIDATE BACKGROUND & RESUME:
+${userProfile.slice(0, 3000)}
 
-Write the application now:`;
+JOB & COMPANY DESCRIPTION:
+${jobDescription.slice(0, 3000)}
+
+Write the message for the founders now:`;
 
     try {
       const response = await this.ollama.chat({
@@ -184,11 +190,11 @@ Write the application now:`;
         options: { temperature: 0.7, num_predict: 350 },
       });
       const content = response.message.content?.trim();
-      if (content) return content;
-      return `Hi! I'm interested in this role. Based on my experience and skills, I believe I would be a great fit for your team.`;
+      if (content && content.length >= 50) return content;
+      return `Hi! I came across your job opening and was really impressed by what you're building. With my background in full stack development, Python, and building scalable systems, I'd love to contribute to your team. Let's connect!`;
     } catch (error) {
       console.error("Ollama generateApplication error:", error);
-      return `Hi! I'm interested in this role. Based on my experience and skills, I believe I would be a great fit for your team.`;
+      return `Hi! I saw your open role and am very interested in your work. Given my experience with Python, software engineering, and machine learning models, I believe I can make an immediate impact on your team.`;
     }
   }
 

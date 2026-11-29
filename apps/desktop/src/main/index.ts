@@ -476,15 +476,25 @@ ipcMain.handle("start-automation", async () => {
                   });
 
                   const applyBtn = page
-                    .getByText("Apply", { exact: true })
+                    .locator(
+                      'button:has-text("Apply"), a:has-text("Apply"), [role="button"]:has-text("Apply")',
+                    )
                     .first();
-                  if (await applyBtn.isVisible()) {
+
+                  if (
+                    await applyBtn
+                      .isVisible({ timeout: 2000 })
+                      .catch(() => false)
+                  ) {
                     await scrollAndHighlight(page, applyBtn);
-                    await applyBtn.click();
-                    await page.waitForTimeout(500);
+                    await applyBtn.click().catch(() => {});
                   }
 
                   const textArea = page.locator("textarea").first();
+                  await textArea
+                    .waitFor({ state: "visible", timeout: 6000 })
+                    .catch(() => {});
+
                   if (await textArea.isVisible()) {
                     await scrollAndHighlight(page, textArea);
 
@@ -492,12 +502,13 @@ ipcMain.handle("start-automation", async () => {
                       jobDescriptionText,
                       userProfile.text,
                     );
-                    log(`Filling application (${coverLetter.length} chars)...`, {
+                    log(`Filled application (${coverLetter.length} chars).`, {
                       jobTitle,
                     });
 
                     await textArea.fill(coverLetter);
                     await textArea.dispatchEvent("input");
+                    await textArea.dispatchEvent("change");
 
                     // Save application to DB
                     try {
@@ -532,17 +543,27 @@ ipcMain.handle("start-automation", async () => {
                       );
                     }
 
-                    // Submission disabled — remove this guard when ready to go live
-                    log("Application filled! (Not submitted - testing mode)", {
-                      type: "success",
-                      jobTitle,
+                    // Auto-pause to allow user to review and hit final submit
+                    isPaused = true;
+                    mainWindow?.webContents.send("automation-status", {
+                      isRunning: true,
+                      isPaused: true,
                     });
+                    log(
+                      `Application filled for founders! Review on the right and click "Send". Then click "Continue Applying" to proceed.`,
+                      {
+                        type: "success",
+                        jobTitle,
+                        matchScore: fitResult.score,
+                      },
+                    );
 
-                    // In testing mode, close modal so the next job can be evaluated
-                    const closeBtn = page.getByRole("button", { name: "Close" }).first();
-                    if (await closeBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
-                      await closeBtn.click().catch(() => {});
+                    // Wait while user reviews or submits
+                    while (isPaused && automationRunning) {
+                      await new Promise((resolve) => setTimeout(resolve, 500));
                     }
+
+                    await page.waitForTimeout(1000);
                   }
                 }
               }
