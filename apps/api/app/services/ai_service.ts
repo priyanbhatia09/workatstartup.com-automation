@@ -6,8 +6,8 @@ export class AiService {
   private ollama: Ollama;
   private modelGeneration: string;
   private modelEmbedding: string;
-  private titleThreshold = 0.45;
-  private descriptionThreshold = 0.45;
+  private titleThreshold = 0.35;
+  private descriptionThreshold = 0.40;
 
   constructor() {
     this.ollama = new Ollama({
@@ -92,26 +92,46 @@ export class AiService {
     jobTitle: string,
     userProfileEmbedding: number[],
   ): Promise<{ relevant: boolean; score: number }> {
+    const lower = jobTitle.toLowerCase();
+
+    // Instant match for tech & software roles matching user's profile
+    const techRegex =
+      /\b(software|developer|engineer|sde|frontend|front-end|backend|back-end|fullstack|full-stack|full stack|python|web|ml|ai|machine learning|data engineer|devops|cloud|react|node|golang|java|c\+\+|embedded|platform|systems|infrastructure)\b/i;
+    const nonTechRegex =
+      /\b(sales|account executive|accountant|accounting|hr|human resources|recruiter|recruiting|talent acquisition|nurse|nursing|legal|counsel|attorney|customer support|customer success|office manager|operations lead|operations manager)\b/i;
+
+    if (nonTechRegex.test(lower) && !techRegex.test(lower)) {
+      return { relevant: false, score: 20 };
+    }
+
     try {
       const titleEmbedding = await this.getOrCreateCachedEmbedding(jobTitle);
 
-      if (titleEmbedding.length === 0 || userProfileEmbedding.length === 0) {
-        return { relevant: true, score: -1 };
+      let similarity = 0;
+      if (titleEmbedding.length > 0 && userProfileEmbedding.length > 0) {
+        similarity = this.cosineSimilarity(
+          titleEmbedding,
+          userProfileEmbedding,
+        );
       }
 
-      const similarity = this.cosineSimilarity(
-        titleEmbedding,
-        userProfileEmbedding,
-      );
-      const isRelevant = similarity >= this.titleThreshold;
+      // If title clearly matches tech keywords, boost relevance
+      if (techRegex.test(lower)) {
+        const score = Math.max(Math.round(similarity * 100), 75);
+        return { relevant: true, score };
+      }
 
+      const isRelevant = similarity >= this.titleThreshold;
       return {
         relevant: isRelevant,
         score: Math.round(similarity * 100),
       };
     } catch (error) {
       console.error("Ollama isJobTitleRelevant error:", error);
-      return { relevant: true, score: -1 };
+      if (techRegex.test(lower)) {
+        return { relevant: true, score: 80 };
+      }
+      return { relevant: false, score: -1 };
     }
   }
 
