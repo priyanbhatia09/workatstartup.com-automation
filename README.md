@@ -1,3 +1,7 @@
+# elip ai — Product Requirements & System Overview
+
+Automated WorkAtAStartup application engine powered by Electron, Playwright CDP, AdonisJS, PostgreSQL + `pgvector`, and local Ollama AI models (`gemma3:4b` & `qwen3-embedding:0.6b`).
+
 ## 1) Features
 
 1. **Resume setup in desktop app**
