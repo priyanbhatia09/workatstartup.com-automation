@@ -139,3 +139,20 @@ Automated WorkAtAStartup application engine powered by Electron, Playwright CDP,
   - local AI server: Ollama
   - browser automation connection: CDP (remote-debugging-port)
   - API style: REST JSON over HTTP
+
+## 4) Screenshots
+
+### Live Companies & Jobs Discovery (Dual-Pane Native Desktop)
+![Live WorkAtAStartup Companies & Jobs Split View](screenshots/live-companies-listings-split-view.jpg)
+
+### Semantic Match Scoring & Founder Application Modal
+![Semantic Job Matching & Founder Application Modal](screenshots/job-matching-and-apply-modal.jpg)
+
+### AI-Generated Founder Outreach Pitch (Tailored to Resume)
+![AI-Generated Personalized Founder Pitch](screenshots/generated-founder-outreach-modal.jpg)
+
+### Interactive Pause & Review Before Submission
+![Dual-Pane Review Before Final Submit](screenshots/dual-pane-review-before-submit.jpg)
+
+### Database Application Tracking & WorkAtAStartup Directory View
+![Companies Directory & Application Saved Confirmation](screenshots/companies-directory-and-yc-agent.jpg)
